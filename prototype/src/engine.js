@@ -9,9 +9,11 @@ export class Engine {
   /**
    * @param {Record<string, Array<{w: string, f: number}>>} data  entrées par langue ('fr', 'en')
    * @param {object} settings  objet de réglages (modifié en direct par le panneau)
+   * @param {{isNeighbor?: Function}} [options]  adjacence des touches propre à une autre grille (mode extrême)
    */
-  constructor(data, settings) {
+  constructor(data, settings, { isNeighbor } = {}) {
     this.settings = settings;
+    this.customNeighbor = isNeighbor ?? null;
     this.rowPitch = DEFAULT_ROW_PITCH;
     this.all = Object.entries(data).map(([lang, entries]) => new Lexicon(entries, { lang }));
     this.tracker = new LanguageTracker({ langs: this.#activeLangs(), preferred: settings['lang.preferred'] });
@@ -38,6 +40,7 @@ export class Engine {
   }
 
   neighbor() {
+    if (this.customNeighbor) return this.customNeighbor;
     const name = this.settings.layout;
     return (this.neighborFns[name] ??= makeNeighborFn(name, DEFAULT_ROW_PITCH));
   }
