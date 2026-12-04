@@ -233,6 +233,9 @@ export class Editor {
       let best = ranked.map((c) => c.text);
       if (v.kind === 'auto') best = [v.text, ...best.filter((t) => t !== v.text)];
       if (best.length === 0) best = [this.composing];
+      // Deux formes qui ne diffèrent que par la casse (bon / Bon) s'affichent pareil après la majuscule initiale : une seule.
+      const seen = new Set();
+      best = best.filter((t) => !seen.has(this.#cap(t)) && seen.add(this.#cap(t)));
       const [first, second, third] = best;
       const slot = (t) => (t === undefined ? null : { text: this.#cap(t), dominant: v.kind === 'auto' && t === v.text });
       bar = { mode: 'words', items: [slot(second), slot(first), slot(third)] };
