@@ -1146,7 +1146,7 @@ class KeyboardView(context: Context) : View(context) {
             } else if (pending || extremePending) {
                 var next = Long.MAX_VALUE
                 if (pending) next = keyboard.nextUpdateTimeMs
-                if (extremePending && extreme != null) next = min(next, extreme.nextUpdateTimeMs)
+                if (extremePending) next = min(next, extreme.nextUpdateTimeMs)
                 postInvalidateDelayed(maxOf(1L, next - now))
             }
         }
