@@ -40,6 +40,9 @@ sealed interface PopupAction {
 
     /** Affiche le panneau Navigation à la place des lettres (§5.12, issue #37). */
     data object NavKeys : PopupAction
+
+    /** Verrouille la saisie libre de la touche `✦` du mode extrême (§5.15). */
+    data object FreeLock : PopupAction
 }
 
 /** Menu de l'appui long sur `?123`, selon la disposition affichée (§4, §5.6, §7.1). */
@@ -116,6 +119,9 @@ object KeyPopups {
     /** Libellé de la case qui revient de la disposition classique à la disposition du champ (§4). */
     const val ADAPTIVE_LABEL: String = "Adaptative"
 
+    /** Libellé de la case qui verrouille la saisie libre (appui long sur `✦`, §5.15). */
+    const val FREE_LOCK_LABEL: String = "🔒"
+
     /** Libellé de la case « mode automatique » du menu des langues. */
     const val AUTOMATIC_LABEL: String = "Auto"
 
@@ -148,6 +154,7 @@ object KeyPopups {
         KeyKind.CHARACTER -> SYMBOLS[key.label].orEmpty().map { PopupItem(it, PopupAction.Text(it)) }
         KeyKind.LETTERS -> listOf(PopupItem(CAPS_LOCK_LABEL, PopupAction.CapsLock))
         KeyKind.ENTER -> if (emoji) listOf(PopupItem(EMOJI_LABEL, PopupAction.EmojiPanel)) else emptyList()
+        KeyKind.FREE -> listOf(PopupItem(FREE_LOCK_LABEL, PopupAction.FreeLock))
         else -> emptyList()
     }
 

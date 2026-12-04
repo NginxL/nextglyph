@@ -5,92 +5,12 @@ import kotlin.math.ln
 import kotlin.math.min
 
 /**
- * Grille alphabétique fixe du mode extrême (cadrage §2.5) : 3 rangées de 9 cases (`abcdefghi` / `jklmnopqr` /
- * `stuvwxyz'`), chaque lettre gardant toujours sa case. Les coordonnées « en cases » ont pour origine le coin
- * haut gauche de la grille : le centre de la case de la lettre d'index `i` est `(colonne + 0,5 ; rangée + 0,5)`.
- *
- * Cette logique pure migrera dans `engine/` à l'étape X3.
+ * Grille alphabétique fixe du mode extrême (cadrage §2.5) et ensemble actif `V(p)` (cadrage §3.12) : la logique pure
+ * vit dans le moteur ([nextglyph.engine.extreme]), partagée avec le clavier ; la simulation s'y appuie sans la dupliquer.
  */
-object ExtremeGrid {
-    const val COLUMNS: Int = 9
-    const val ROWS: Int = 3
-    const val SIZE: Int = COLUMNS * ROWS
+typealias ExtremeGrid = nextglyph.engine.extreme.AlphabeticGrid
 
-    /** Les 27 caractères de la grille, dans l'ordre des cases (rangée par rangée). */
-    const val CHARS: String = "abcdefghijklmnopqrstuvwxyz'"
-
-    /** Largeur et hauteur d'une case, en dp (écran de 360 dp, cadrage §2.2). */
-    const val CELL_WIDTH_DP: Double = 40.0
-    const val CELL_HEIGHT_DP: Double = 38.0
-
-    /** Ensemble actif où les 27 lettres le sont (masque de bits, bit `i` = lettre d'index `i`). */
-    const val FULL_MASK: Int = (1 shl SIZE) - 1
-
-    /** Index de [c] dans la grille, ou -1 si [c] n'est pas une case (trait d'union, chiffre...). */
-    fun indexOf(c: Char): Int = CHARS.indexOf(c)
-
-    fun column(index: Int): Int = index % COLUMNS
-
-    fun row(index: Int): Int = index / COLUMNS
-
-    /** Abscisse du centre de la case [index], en cases. */
-    fun centerX(index: Int): Double = column(index) + 0.5
-
-    /** Ordonnée du centre de la case [index], en cases. */
-    fun centerY(index: Int): Double = row(index) + 0.5
-
-    fun isActive(mask: Int, index: Int): Boolean = mask and (1 shl index) != 0
-}
-
-/**
- * Ensemble actif `V(p)` (cadrage §3.12) : le plus petit ensemble de lettres dont la masse cumulée atteint `1 − ε`
- * de la masse des lettres de la grille (la fin de mot et le trait d'union sont exclus). Une lettre de probabilité
- * nulle n'est jamais active. Ensemble vide (masse nulle) : toutes les cases sont actives.
- */
-object ActiveSet {
-
-    /** Tolérance relative sur la masse cumulée (arrondis des probabilités flottantes). */
-    private const val TOLERANCE = 1e-9
-
-    /**
-     * Un masque par valeur de [epsilons], dans le même ordre.
-     *
-     * @param probabilities `P(c | p)` pour chacune des [ExtremeGrid.SIZE] cases.
-     * @throws IllegalArgumentException si la taille est mauvaise, une probabilité n'est pas positive et finie,
-     *   ou un ε n'est pas dans `[0 ; 1[`.
-     */
-    fun masks(probabilities: DoubleArray, epsilons: DoubleArray): IntArray {
-        require(probabilities.size == ExtremeGrid.SIZE) {
-            "Il faut ${ExtremeGrid.SIZE} probabilités, une par case (reçu ${probabilities.size})."
-        }
-        require(probabilities.all { it.isFinite() && it >= 0.0 }) { "Les probabilités doivent être positives ou nulles." }
-        require(epsilons.all { it >= 0.0 && it < 1.0 }) { "ε doit être dans [0 ; 1[ : ${epsilons.toList()}." }
-        val total = probabilities.sum()
-        if (total <= 0.0) return IntArray(epsilons.size) { ExtremeGrid.FULL_MASK }
-        val order = probabilities.indices.filter { probabilities[it] > 0.0 }
-            .sortedWith(compareByDescending<Int> { probabilities[it] }.thenBy { it })
-        return IntArray(epsilons.size) { e ->
-            val target = (1.0 - epsilons[e]) * total * (1.0 - TOLERANCE)
-            var mask = 0
-            var cumulative = 0.0
-            for (index in order) {
-                if (cumulative >= target) break
-                mask = mask or (1 shl index)
-                cumulative += probabilities[index]
-            }
-            mask
-        }
-    }
-
-    /** Masque pour un seul [epsilon] (voir [masks]). */
-    fun mask(probabilities: DoubleArray, epsilon: Double): Int = masks(probabilities, doubleArrayOf(epsilon)).single()
-
-    /** Poids relatifs `r(c) = P(c) / max P` ; tous à 1 si aucune lettre n'a de probabilité. */
-    fun relativeWeights(probabilities: DoubleArray): DoubleArray {
-        val max = probabilities.max()
-        return DoubleArray(probabilities.size) { if (max > 0.0) probabilities[it] / max else 1.0 }
-    }
-}
+typealias ActiveSet = nextglyph.engine.extreme.ActiveSet
 
 /**
  * Paramètres du décodage des zones de frappe : ceux de `TapDecoderConfig` (σ, λ, plancher de `r`, noyau).

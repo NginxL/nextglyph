@@ -37,6 +37,9 @@ enum class KeyKind {
 
     /** Touche du panneau Navigation (issue #37) : déplacement, sélection, copier-coller, désignée par son libellé (`NavKey.of`). */
     NAV,
+
+    /** Touche `✦` du mode extrême (§5.15) : rend toutes les lettres, pour un mot ou en permanence. Gérée par la session. */
+    FREE,
 }
 
 /**
@@ -65,6 +68,7 @@ data class Key(val kind: KeyKind, val label: String, val restWidth: Float) {
             KeyKind.SYMBOLS, KeyKind.ENTER, KeyKind.BACKSPACE, KeyKind.SHIFT, KeyKind.LETTERS, KeyKind.DECIMAL, KeyKind.EMPTY,
             KeyKind.PC,
             KeyKind.NAV,
+            KeyKind.FREE,
             -> null
         }
 
