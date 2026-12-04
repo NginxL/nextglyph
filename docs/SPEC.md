@@ -48,6 +48,8 @@ Ces règles priment sur toute autre considération. Toute fonctionnalité qui le
 7. **Local uniquement.** Aucune donnée ne quitte l'appareil. La variante F-Droid n'a aucune permission `INTERNET`. La variante Google Play la déclare pour la seule mise à jour des dictionnaires (§10.7) : opt-in (réglage désactivé par défaut), à la demande (aucune tâche de fond), sans envoyer autre chose que la requête HTTPS des fichiers publics.
 8. **Le champ commande.** Le type du champ (`EditorInfo`) détermine le profil ; ses contraintes (chiffres uniquement, pas de suggestions, incognito) sont strictement respectées.
 
+
+**Mode extrême (expérimental, §5.15).** Réglage facultatif, désactivé par défaut, qui déroge sciemment aux principes 1, 2 et 4 dans les seuls champs de prose en portrait : une lettre peut s'agrandir dans les cases inactives voisines (1, dans la limite de 0,15 case ; les touches ne bougent pas), les lettres qui ne peuvent pas prolonger le mot sont désactivées (4) et les zones de frappe redistribuées (2 : aucun déplacement du centre, mais la zone réelle d'une lettre déborde de sa case). Les principes 3, 5, 6, 7 et 8 s'appliquent sans exception.
 ---
 
 ## 3. Glossaire
@@ -63,6 +65,8 @@ Ces règles priment sur toute autre considération. Toute fonctionnalité qui le
 | Validation (commit) | Insertion définitive du mot en cours dans le champ. |
 | Candidat dominant | Suggestion assez probable pour être insérée par l'espace (cf. §5.5). |
 | Espace automatique | Espace insérée par le clavier lors d'une validation, que la ponctuation peut remplacer. |
+| Ensemble actif `V(p)` | Mode extrême (§5.15) : plus petit ensemble de lettres de masse cumulée au moins `1 − ε` de `P(· \| p)`, plus les lettres protégées. Les autres lettres sont désactivées. |
+| Zone de frappe | Mode extrême : région de la zone des lettres où un tap donne une lettre ; diagramme de Voronoï pondéré des lettres actives. |
 
 ---
 
@@ -399,6 +403,52 @@ Issue #35. Tant qu'il est le clavier actif, NextGlyph écoute les changements du
 - Ouvert par la case `📋` du tiroir `>` (§5.4) ou par un appui long sur `>` : même panneau que les émojis (§5.11), onglets `ABC`, `📋`, `⌫`, grille de 2 × 3 textes sur une ligne, raccourcis avec `…`. Un tap insère le texte au curseur, après validation du mot en cours tel quel.
 - **Puce `📋`** (issue #70) : tiroir fermé, la 4ᵉ case de la barre, à droite des 3 suggestions, affiche `📋 ` et le début du texte le plus récent de l'historique (une ligne, tronqué avec `…`, 34 % de la largeur au plus) s'il a été copié il y a **moins de 2 minutes**. Un tap l'insère au curseur, comme dans le panneau. Sans texte récent, la puce n'existe pas et les 3 suggestions reprennent toute la largeur. L'horodatage de l'entrée la plus récente reste **en mémoire seulement** (jamais sur disque) ; la puce suit les règles de confidentialité ci-dessus (historique vide, incognito et contenu sensible : aucune puce) et disparaît à l'expiration des 2 minutes.
 
+### 5.15 Mode extrême (expérimental)
+
+Réglage facultatif (§14), **désactivé par défaut**, proposé comme une valeur du mode d'adaptation : « Extrême (expérimental) ». Issu du prototype web `prototype/` (X2) et de la simulation `:tools:analyzeExtreme` (X1, [rapport](analysis/X1-mode-extreme.md)). Le mode pousse l'adaptation jusqu'à rendre les lettres impossibles intapables : le clavier ne laisse plus faire que les lettres qui prolongent un mot connu.
+
+**Où il s'applique.** Seulement dans les champs de **prose** : profil Texte à disposition compacte avec suggestions, validation par espace et adaptation, sans barre de raccourcis (`ExtremeActivation.isProse`) ; l'incognito en fait partie, le mode n'écrivant rien de plus. Il est désactivé, et le clavier normal rétabli, dans un mot de passe, un code PIN, les pavés, un e-mail, une URL, un nom de personne, un champ sans suggestions ni validation par espace, **en paysage** et **quand TalkBack est actif** (changement pris en compte à la volée). Il ne se déclenche jamais seul.
+
+**Deux dispositions** (réglage « Disposition du mode extrême »), trois rangées de lettres puis une rangée de fonctions fixe `?123`, `✦`, espace, `↵`, `⌫` (1,3 + 1,2 + 4,5 + 1,3 + 1,7 u), soit la même hauteur que le clavier normal :
+- **Classique** (défaut) : les lettres de l'AZERTY ou du QWERTY de l'utilisateur **à leur place** (mêmes largeurs et retraits que §5.1) ; l'apostrophe ferme la troisième rangée ; un emplacement vide complète une rangée courte.
+- **Alphabétique** : grille fixe 3 × 9 `abcdefghi` / `jklmnopqr` / `stuvwxyz'`.
+
+L'apostrophe est une touche de caractère : la session la traite comme celle de la couche `?123` (apostrophe à l'intérieur d'un mot, élision). Les accents ne sont pas des touches : ils sont restitués par la correction (§5.5, §5.8).
+
+**Les touches ne bougent jamais.** Seuls changent l'opacité du fond et l'échelle du libellé, avec la mécanique de §5.2 (gel pendant le toucher, report en saisie rapide, animation de 100 ms, suppression si les animations système sont coupées). Pour une lettre active de poids relatif `r` (`s = √r`, `k` = 1, ou 0,5 en position 1) :
+
+```
+opacité     = 1 − 0,8 · k · (1 − (0,55 + 0,45 · s))      (au moins 0,64)
+libellé     = 1 + 0,4 · k · (0,3 + 0,4 · s)
+débordement = 0,15 case · (libellé − 1) / (libellé maximal − 1)
+```
+
+Une lettre **inactive** n'a pas de fond (opacité 0), un libellé à 0,9, un contour pointillé (l'état ne repose pas sur la couleur seule) et se lit à 55 % d'opacité, soit un contraste d'au moins 3:1 sur les deux thèmes (§13, `KeyStyleTest`). Une lettre active agrandie **déborde** dans ses voisines inactives, d'au plus 0,15 case, jamais dans une active.
+
+**Ensemble actif `V(p)`.** Fonction pure du préfixe, de `✦` et de la Prudence (aucun historique) :
+- **Position 1** (début de mot) : aucune lettre n'est jamais filtrée ; la modulation est atténuée de moitié (§5.2).
+- Ensuite : le plus petit ensemble de lettres dont la masse cumulée atteint `1 − ε` de la masse des lettres de la grille (fin de mot et trait d'union exclus ; une lettre de probabilité nulle n'est jamais active), `ε` suivant la Prudence : **0,1 % (Prudente), 0,2 % (Normale), 0,5 % (Audacieuse)**. Sans lettre possible (mot fini, rien ne le prolonge), préfixe inconnu ou sans lexique : toutes les lettres sont actives, au repos.
+- **Lettres protégées** : celles qui prolongent un mot du dictionnaire personnel ou un nom de contact (§6, §10.5) sont toujours actives, quelle que soit leur masse (`PredictionStack.protectedMask`).
+- Les probabilités sont celles de la distribution mélangée bilingue (§10.6).
+
+**Zones de frappe.** Les centres restent ceux des cases (aucun modèle spatial appris dans ce mode) ; seules les zones invisibles changent de propriétaire, par un **diagramme de Voronoï pondéré** (`ExtremeDecoder`) :
+1. un tap sur la rangée de fonctions donne la touche touchée ;
+2. un tap dans le **noyau** (moitié centrale, `TapDecoderConfig.coreFraction`) de la case d'une lettre active donne cette lettre ;
+3. ailleurs dans la zone des lettres, y compris dans une case inactive ou un emplacement vide : la lettre **active** qui maximise `N(point ; centre de sa case, σ) · max(r, minPrior)^λ`, avec `σ`, `λ` et `minPrior` de `TapDecoder` (§5.3) ; à score égal, la case touchée l'emporte. Une seule lettre active : elle reçoit toute la zone.
+
+Le décodage utilise toujours l'état logique du préfixe courant, même si l'image affichée est gelée ou en retard. Le décodeur de la simulation hors ligne (`ZoneDecoder`) et celui du clavier sont comparés par un test croisé.
+
+**Touche `✦`** (quatrième rangée). Elle rend toutes les lettres actives (au repos, décodage purement spatial) :
+- **un appui** : libre pour **un mot** (`✧`, fond surligné) ; le mot est inséré **tel quel** à sa validation (aucune correction, aucune complétion, aucune restitution d'accent), puis `✦` retombe ;
+- **double appui** (dans le délai de double appui du système) **ou appui long** (menu à une case `🔒`) : **verrouillé** (cadenas affiché), avec le comportement normal de NextGlyph : validation et correction habituelles. Un appui le lève ; le verrou est **levé à chaque nouveau champ** ;
+- état exposé à TalkBack comme « lettres libres, pour un mot / verrouillées ».
+
+**Adoption.** Un mot libre validé sans annulation est **adopté** dans le dictionnaire personnel (§10.5), s'il n'est pas déjà connu, avec les mêmes exclusions que partout (incognito, mot de passe, `NO_SUGGESTIONS`) et selon les mêmes règles de forme ; ⌫ juste après la validation l'annule et l'écarte. Il n'attend donc pas `learn.minOccurrences` validations.
+
+**Accessibilité.** Le mode est inactif sous TalkBack ; pour les autres technologies d'assistance, une lettre inactive est décrite « inactive » et n'est pas activable.
+
+**Hors périmètre** (suivi) : touche d'accent cyclique, apprentissage spatial propre au mode, mesures de vitesse, affichage de l'accent en cours de composition.
+
 ---
 
 ## 6. Noms et prénoms des contacts
@@ -567,6 +617,7 @@ La licence de chaque source doit être confirmée, ainsi que la compatibilité a
 ### 10.5 Dictionnaire personnel
 
 - Un mot inconnu validé tel quel est mis en attente ; il entre dans le dictionnaire personnel après `learn.minOccurrences` (défaut : 2) validations sans annulation.
+- **Mot libre** (mode extrême, §5.15) : un mot tapé avec `✦` et validé sans annulation est adopté tout de suite, sans attendre `learn.minOccurrences`, s'il n'est pas déjà connu ; ⌫ juste après la validation l'écarte.
 - Un appui long sur une suggestion permet de la supprimer du dictionnaire personnel (si elle y est ; un message le confirme).
 - **Adoption par refus** (issue #54) : une correction annulée `autocommit.rejectLimit` fois (§5.5) fait entrer le texte tapé directement dans le dictionnaire personnel (`PersonalDictionary.adopt` : promotion immédiate, sans attendre `learn.minOccurrences` ; compté seulement si le mot y est déjà ; retiré de la liste d'attente). Les mêmes règles de mots et de champs s'appliquent (rien en incognito, mot de passe ou `NO_SUGGESTIONS` ; initiale de début de phrase ramenée en minuscule).
 - **Retrait d'un refus appris** : les réglages (section « Données apprises », ligne « Corrections refusées ») listent les corrections refusées assez souvent pour ne plus s'appliquer (`PersistentRejectionStore.learned(limit)`, la plus récente d'abord : « tapé » au lieu de « inséré ») et permettent d'en retirer (`LearnedData.forgetRefusal`) : la paire est oubliée **et** le mot tapé est retiré du dictionnaire personnel (toutes langues), de sorte que la correction s'applique de nouveau.
@@ -634,7 +685,7 @@ docs/        Cette spécification, décisions d'architecture.
 |---|---|
 | Calcul de `P(c \| p)` pour 26 lettres | < 1 ms |
 | Mise à jour de la disposition après `ACTION_UP` | visible à la frame suivante |
-| Décodage d'un tap | < 2 ms |
+| Décodage d'un tap | < 2 ms (mode extrême, §5.15 : sans allocation, 27 lettres au plus) |
 | Ouverture du clavier (lexique en cache) | < 150 ms |
 | Mémoire résidente (deux lexiques mappés) | < 50 Mo |
 | Taille de l'APK, lexiques français et anglais inclus | < 20 Mo |
@@ -658,6 +709,7 @@ docs/        Cette spécification, décisions d'architecture.
 - **TalkBack** : l'adaptation visuelle est désactivée (disposition de repos) ; les lettres probables sont annoncées en priorité lors de l'exploration tactile ; la validation par espace annonce le mot inséré.
 - **Réalisation** (`KeyboardAccessibility`, `AccessibilityNodeProvider` du cadre Android, sans dépendance) : chaque touche de la couche affichée et chaque case de la barre est un nœud virtuel aux limites de la disposition au repos ; libellé : la lettre (en capitale si la majuscule est active), le nom des touches de fonction (Effacer, Espace, Symboles, Lettres, Majuscule, action de `↵`), « Espace, insère <mot> » quand l'espace remplacera le mot, état de `⇧` (« activée », « verrouillée »). Exploration au toucher par les événements de survol ; activation par `ACTION_CLICK` (double appui ou « relâcher pour saisir »). La touche qui a le focus de TalkBack est entourée d'un contour (contraste ≥ 3:1). L'annonce des lettres probables en priorité n'est pas réalisée en V1 (l'ordre des nœuds est celui des rangées).
 - **Contrastes** : une touche atténuée garde un contraste de libellé d'au moins 3:1 ; les touches au repos respectent 4,5:1, de même que les touches enfoncées, de fonction, `⇧` active, la suggestion surlignée et le texte tapé proposé dans la barre ; l'indicateur de langue et le contour du focus TalkBack gardent 3:1 (vérifié sur les deux thèmes par `KeyStyleTest`).
+- **Mode extrême** (§5.15) : désactivé quand TalkBack est actif ; une lettre inactive y reste décrite « inactive » et non activable pour les autres services d'accessibilité ; contraste de libellé d'une lettre inactive ≥ 3:1, d'une lettre active ≥ 4,5:1 (`KeyStyleTest`).
 - **Animations** : supprimées si les animations système sont désactivées.
 - **Tailles** : hauteur de rangée réglable de 34 à 46 dp ; zones de tap jamais inférieures à 32 × 32 dp après adaptation (sauf mode élastique explicitement choisi).
 - **Marge basse** : la dernière rangée reste au-dessus des éléments système du bas. Le padding bas est le plus grand des encarts `navigationBars()`, `captionBar()`, `tappableElement()` et `displayCutout()` (en navigation par gestes, la barre des boutons « changer de clavier » / « masquer le clavier » est déclarée comme `captionBar()` dans la fenêtre du clavier, issue #20), plus la marge basse réglée (§14). Les barres comptent aussi lorsqu'elles sont momentanément masquées (encarts hors visibilité), et les encarts sont relus à chaque recréation de la vue (changement de thème jour/nuit, retour de veille, issue #42).
@@ -673,7 +725,8 @@ docs/        Cette spécification, décisions d'architecture.
 | Langues actives | Français / Anglais / Les deux | Les deux |
 | Langue préférée de départ | Français / Anglais | Selon la locale système |
 | Variante anglaise | US / UK | Selon la locale système |
-| Mode d'adaptation | Désactivé / Calme / Calme renforcé / Élastique | Calme renforcé |
+| Mode d'adaptation | Désactivé / Calme / Calme renforcé / Élastique / Extrême (expérimental, §5.15) | Calme renforcé |
+| Disposition du mode extrême | Classique / Alphabétique (§5.15) ; sans effet hors du mode extrême | Classique |
 | Hauteur des rangées | 34–46 dp | 38 dp |
 | Marge basse | 0–48 dp, ajoutée aux encarts système (§13) | 0 dp |
 | Espace large | `?123`, `↵`, `⌫` à 0,8 u, espace élargie, écrans ≥ 400 dp (§5.1) | Désactivé |
@@ -757,6 +810,8 @@ Issue #46. Le clavier tient, pour chacune des 30 places du modèle spatial (lett
 | M3 | Profils mot de passe, numériques, e-mail/URL, incognito ; panel de test des champs. |
 | M4 | Contacts, dictionnaire personnel, modèle spatial personnalisé, réglages, accessibilité. |
 | M5 | Étude utilisateur, calibration, publication (F-Droid). |
+
+Mode extrême (§5.15) : expérimental, ajouté après M4 (X1 simulation, X2 prototype, X3 moteur, X4 IME) ; à valider sur le terrain avant tout changement de défaut.
 
 Ensuite (V2) : bigrammes et prédiction du mot suivant, saisie par glissement, disposition sur 2 rangées en mode expérimental, autres langues.
 
