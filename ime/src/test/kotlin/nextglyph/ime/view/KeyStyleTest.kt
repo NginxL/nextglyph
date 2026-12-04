@@ -51,7 +51,7 @@ class KeyStyleTest {
     inner class HappyPath {
         @ParameterizedTest(name = "opacité {0}")
         @ValueSource(floats = [0.0f, 0.64f])
-        fun `une lettre inactive du mode extrême et une active à l'opacité minimale gardent 3 pour 1 (§5.15)`(opacity: Float) {
+        fun `une lettre inactive du mode extrême et une active à l'opacité minimale gardent 3 pour 1 (§5-15)`(opacity: Float) {
             for (folder in listOf("values", "values-night")) {
                 assertThat(labelContrast(folder, opacity)).`as`("$folder à $opacity").isGreaterThanOrEqualTo(3.0)
             }
