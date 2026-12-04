@@ -9,11 +9,42 @@
 import { LETTERS, normalize, toKey } from './normalize.js';
 
 export const APOSTROPHE = "'";
-export const GRID_ROWS = ['abcdefghi', "jklmnopqr", "stuvwxyz'"];
-export const GRID_IDS = GRID_ROWS.join('').split('');
-export const GRID_COLS = 9;
 export const ROW_UNITS = 10;
-export const CELL_W = ROW_UNITS / GRID_COLS;
+
+/**
+ * Dispositions de lettres (3 rangées). `x` : décalage de la rangée en u, `w` : largeur d'une case.
+ * Alphabétique : 3 × 9 ; AZERTY / QWERTY compacts : rangées décalées comme au clavier classique
+ * (QWERTY : rangée 2 décalée d'une demi-touche, rangée 3 centrée) ; l'apostrophe ferme la rangée 3.
+ */
+export const LAYOUT_ROWS = {
+  alpha: [
+    { keys: 'abcdefghi', x: 0, w: ROW_UNITS / 9 },
+    { keys: 'jklmnopqr', x: 0, w: ROW_UNITS / 9 },
+    { keys: "stuvwxyz'", x: 0, w: ROW_UNITS / 9 },
+  ],
+  azerty: [
+    { keys: 'azertyuiop', x: 0, w: 1 },
+    { keys: 'qsdfghjklm', x: 0, w: 1 },
+    { keys: "wxcvbn'", x: 1.5, w: 1 },
+  ],
+  qwerty: [
+    { keys: 'qwertyuiop', x: 0, w: 1 },
+    { keys: 'asdfghjkl', x: 0.5, w: 1 },
+    { keys: "zxcvbnm'", x: 1, w: 1 },
+  ],
+};
+export const LAYOUT_NAMES = Object.keys(LAYOUT_ROWS);
+export const GRID_IDS = LAYOUT_ROWS.alpha.map((r) => r.keys).join('').split('');
+
+/**
+ * Disposition par défaut du mode extrême : AZERTY si la langue active est le français, sinon celle du
+ * mode normal du prototype (`normalLayout`, azerty ou qwerty).
+ */
+export function defaultLayout({ langActive, langPreferred, normalLayout }) {
+  const french = langActive === 'fr' || (langActive === 'both' && langPreferred === 'fr');
+  if (french) return 'azerty';
+  return normalLayout === 'qwerty' ? 'qwerty' : 'azerty';
+}
 
 /** Rangée 4 : largeurs en unités (somme = 10), cadrage §2.5. */
 const FN_WIDTH = { sym: 1.3, escape: 1.2, space: 4.5, enter: 1.3, back: 1.7 };
@@ -31,22 +62,27 @@ const MIN_PRIOR = 1e-3;
 // ---------- Grille et géométrie (unités u : 10 u = largeur du clavier) ----------
 
 /**
- * @param {{rowPitch: number, rowHeight?: number, fnOrder?: string[]}} o
- *   rowPitch : pas vertical entre rangées (hauteur + écart) ; rowHeight : hauteur d'une touche.
+ * @param {{rowPitch: number, rowHeight?: number, fnOrder?: string[], layout?: string}} o
+ *   rowPitch : pas vertical entre rangées (hauteur + écart) ; rowHeight : hauteur d'une touche ;
+ *   layout : 'alpha' (défaut), 'azerty' ou 'qwerty'.
  */
-export function makeGrid({ rowPitch, rowHeight = rowPitch, fnOrder = FN_ORDERS.second }) {
+export function makeGrid({ rowPitch, rowHeight = rowPitch, fnOrder = FN_ORDERS.second, layout = 'alpha' }) {
   if (!(rowPitch > 0)) throw new RangeError('Le pas de rangée doit être strictement positif.');
   if (!(rowHeight > 0) || rowHeight > rowPitch + 1e-9) {
     throw new RangeError('La hauteur d’une touche doit être comprise entre 0 et le pas de rangée.');
   }
+  const def = LAYOUT_ROWS[layout];
+  if (!def) throw new RangeError(`Disposition inconnue : ${layout}`);
   const cells = [];
-  GRID_ROWS.forEach((letters, row) => {
-    [...letters].forEach((id, col) => {
-      const x = col * CELL_W;
+  const rows = def.map((r, row) =>
+    [...r.keys].map((id, col) => {
+      const x = r.x + col * r.w;
       const y = row * rowPitch;
-      cells.push({ id, col, row, x, y, w: CELL_W, h: rowHeight, cx: x + CELL_W / 2, cy: y + rowHeight / 2 });
-    });
-  });
+      const c = { id, col, row, x, y, w: r.w, h: rowHeight, cx: x + r.w / 2, cy: y + rowHeight / 2 };
+      cells.push(c);
+      return c;
+    }),
+  );
   let x = 0;
   const fns = fnOrder.map((id) => {
     const w = FN_WIDTH[id];
@@ -55,15 +91,31 @@ export function makeGrid({ rowPitch, rowHeight = rowPitch, fnOrder = FN_ORDERS.s
     x += w;
     return k;
   });
-  return { rowPitch, rowHeight, cells, byId: new Map(cells.map((c) => [c.id, c])), fns, gridHeight: 3 * rowPitch, totalHeight: 4 * rowPitch };
+  return { layout, rowPitch, rowHeight, cells, rows, byId: new Map(cells.map((c) => [c.id, c])), fns, gridHeight: 3 * rowPitch, totalHeight: 4 * rowPitch };
 }
 
-/** Case de la grille sous le point (le point est ramené dans la grille) ; null hors grille (rangée 4 ou au-delà). */
+/** Case de la rangée sous le point en x ; dans les marges d'une rangée décalée, la case la plus proche. */
+function cellInRow(grid, row, x) {
+  const cells = grid.rows[row];
+  return cells.find((c) => x >= c.x && x < c.x + c.w) ?? (x < cells[0].x ? cells[0] : cells[cells.length - 1]);
+}
+
+/** Case de la grille sous le point (marges des rangées décalées : case la plus proche) ; null hors grille. */
 export function cellAt(grid, point) {
   if (point.y < 0 || point.y >= grid.gridHeight || point.x < 0 || point.x > ROW_UNITS) return null;
-  const row = Math.min(2, Math.floor(point.y / grid.rowPitch));
-  const col = Math.min(GRID_COLS - 1, Math.floor(point.x / CELL_W));
-  return grid.cells[row * GRID_COLS + col];
+  return cellInRow(grid, Math.min(2, Math.floor(point.y / grid.rowPitch)), point.x);
+}
+
+/** Voisines visuelles d'une case : gauche, droite, et cases des rangées voisines qui contiennent son centre. */
+export function neighborsOf(grid, cell) {
+  const row = grid.rows[cell.row];
+  const over = (r) => grid.rows[r].find((c) => cell.cx >= c.x && cell.cx < c.x + c.w) ?? null;
+  return {
+    left: row[cell.col - 1] ?? null,
+    right: row[cell.col + 1] ?? null,
+    up: cell.row > 0 ? over(cell.row - 1) : null,
+    down: cell.row < 2 ? over(cell.row + 1) : null,
+  };
 }
 
 /** Touche de la rangée de fonctions sous le point, ou null. */
@@ -72,14 +124,26 @@ export function fnAt(grid, point) {
   return grid.fns.find((k) => point.x >= k.x && point.x < k.x + k.w) ?? grid.fns[grid.fns.length - 1];
 }
 
-/** Adjacence sur la grille alphabétique (cases voisines, diagonales comprises), §3.10. */
-export function gridNeighbor(a, b) {
-  if (a === b) return false;
-  const ia = GRID_IDS.indexOf(a);
-  const ib = GRID_IDS.indexOf(b);
-  if (ia < 0 || ib < 0) return false;
-  return Math.abs((ia % GRID_COLS) - (ib % GRID_COLS)) <= 1 && Math.abs(Math.floor(ia / GRID_COLS) - Math.floor(ib / GRID_COLS)) <= 1;
+/** Fonction « touches voisines » d'une grille (cases adjacentes, diagonales comprises), §3.10. */
+export function makeNeighbor(grid) {
+  return (a, b) => {
+    const ca = grid.byId.get(a);
+    const cb = grid.byId.get(b);
+    if (!ca || !cb || a === b) return false;
+    return Math.abs(ca.row - cb.row) <= 1 && Math.abs(ca.cx - cb.cx) <= 1.2 * Math.max(ca.w, cb.w);
+  };
 }
+
+const neighborCache = new Map();
+
+/** Adjacence d'une disposition (mémorisée). */
+export function neighborFor(layout = 'alpha') {
+  if (!neighborCache.has(layout)) neighborCache.set(layout, makeNeighbor(makeGrid({ rowPitch: 1.2, layout })));
+  return neighborCache.get(layout);
+}
+
+/** Adjacence sur la grille alphabétique. */
+export const gridNeighbor = (a, b) => neighborFor('alpha')(a, b);
 
 // ---------- Ensemble actif (§3.12) ----------
 
@@ -202,10 +266,7 @@ export function buildView(grid, { active, probs, free }, { growth = 'strong', ov
     const opacity = modulate ? 1 - preset.opacity * iota * (1 - opBase) : 1;
     const labelScale = modulate ? 1 + preset.label * iota * (0.3 + 0.4 * s) : 1;
     const ov = modulate ? overflow * iota * (0.4 + 0.6 * s) : 0;
-    const left = grid.byId.get(GRID_ROWS[c.row][c.col - 1]);
-    const right = grid.byId.get(GRID_ROWS[c.row][c.col + 1]);
-    const up = c.row > 0 ? grid.byId.get(GRID_ROWS[c.row - 1][c.col]) : null;
-    const down = c.row < 2 ? grid.byId.get(GRID_ROWS[c.row + 1][c.col]) : null;
+    const { left, right, up, down } = neighborsOf(grid, c);
     const free_ = (n) => (n && !active.has(n.id) ? ov : 0);
     cells.set(c.id, {
       id: c.id,

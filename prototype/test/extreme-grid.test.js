@@ -4,7 +4,8 @@ import { Lexicon } from '../src/lexicon.js';
 import { letterDistribution } from '../src/distribution.js';
 import {
   AccentCycler, EscapeState, GRID_IDS, PersonalDictionary, accentVariants, accentedPrefix, apostropheShare, buildView, cellAt,
-  colorForContrast, composingDisplay, computeActive, contrastRatio, fnAt, gridNeighbor, hitZone, makeGrid, mergeAccents,
+  colorForContrast, composingDisplay, computeActive, contrastRatio, defaultLayout, fnAt, gridNeighbor, hitZone, makeGrid, mergeAccents,
+  neighborFor, LAYOUT_NAMES,
 } from '../src/extreme-grid.js';
 import { MINI_FR } from '../testkit/fixtures.js';
 
@@ -16,9 +17,75 @@ const center = (id) => {
   const c = grid.byId.get(id);
   return { x: c.cx, y: c.cy };
 };
+const azerty = makeGrid({ rowPitch: 1.2, rowHeight: 1.1, layout: 'azerty' });
+const qwerty = makeGrid({ rowPitch: 1.2, rowHeight: 1.1, layout: 'qwerty' });
+const centerIn = (g, id) => {
+  const c = g.byId.get(id);
+  return { x: c.cx, y: c.cy };
+};
 const zone = (point, active, extra = {}) => hitZone(grid, point, { active: new Set(active), probs: {}, ...extra });
 
 describe('HappyPath', () => {
+  it('AZERTY : 27 cases (26 lettres et l’apostrophe), rangées 1 et 2 de 10, rangée 3 décalée', () => {
+    assert.equal(azerty.cells.length, 27);
+    assert.deepEqual(azerty.rows.map((r) => r.length), [10, 10, 7]);
+    assert.equal(azerty.rows[0][0].id, 'a');
+    assert.equal(azerty.rows[2][0].x, 1.5);
+    assert.deepEqual([...azerty.cells.map((c) => c.id)].sort(), [...GRID_IDS].sort());
+  });
+
+  it('QWERTY : rangée 2 décalée d’une demi-touche', () => {
+    assert.deepEqual(qwerty.rows.map((r) => r.length), [10, 9, 8]);
+    assert.equal(qwerty.rows[1][0].x, 0.5);
+    assert.equal(qwerty.rows[0][0].id, 'q');
+  });
+
+  it('AZERTY : un tap au centre d’une case active donne sa lettre', () => {
+    const probs = { z: 0.0011, e: 0.99 };
+    for (const lambda of [0, 0.6, 2]) {
+      const hit = hitZone(azerty, centerIn(azerty, 'z'), { active: new Set(['z', 'e']), probs, lambda });
+      assert.equal(hit.id, 'z');
+      assert.equal(hit.inCore, true);
+    }
+  });
+
+  it('AZERTY : un tap sur une case inactive va à une lettre active voisine', () => {
+    const hit = hitZone(azerty, centerIn(azerty, 'r'), { active: new Set(['e', 'o']), probs: {}, lambda: 0 });
+    assert.equal(hit.id, 'e');
+    assert.equal(hit.redistributed, true);
+  });
+
+  it('AZERTY : après « bonjo », une seule lettre active reçoit toute la zone, marges de la rangée 3 comprises', () => {
+    const { active } = computeActive({ prefix: 'bonjo', dist: dist('bonjo') });
+    assert.deepEqual([...active], ['u']);
+    for (const p of [{ x: 0.1, y: 2.6 }, { x: 9.9, y: 2.6 }, { x: 0.2, y: 0.1 }, { x: 5, y: 1.4 }]) {
+      assert.equal(hitZone(azerty, p, { active, probs: {}, lambda: 0.6 }).id, 'u');
+    }
+  });
+
+  it('AZERTY : débordement visuel vers la case voisine inactive, sans déplacement', () => {
+    const st = computeActive({ prefix: 'bonjo', dist: dist('bonjo') });
+    const before = azerty.byId.get('u').x;
+    const v = buildView(azerty, st, { growth: 'strong', overflow: 0.15 });
+    assert.ok(v.cells.get('u').overflow.l > 0 && v.cells.get('u').overflow.r > 0);
+    assert.equal(azerty.byId.get('u').x, before);
+  });
+
+  it('adjacence propre à la disposition (AZERTY : a voisine de z, pas de b)', () => {
+    assert.equal(neighborFor('azerty')('a', 'z'), true);
+    assert.equal(neighborFor('azerty')('a', 'q'), true);
+    assert.equal(neighborFor('azerty')('a', 'b'), false);
+    assert.equal(neighborFor('alpha')('a', 'b'), true);
+    assert.equal(neighborFor('qwerty')('q', 'a'), true);
+  });
+
+  it('disposition par défaut : AZERTY en français, sinon celle du mode normal', () => {
+    assert.equal(defaultLayout({ langActive: 'fr', langPreferred: 'en', normalLayout: 'qwerty' }), 'azerty');
+    assert.equal(defaultLayout({ langActive: 'both', langPreferred: 'fr', normalLayout: 'qwerty' }), 'azerty');
+    assert.equal(defaultLayout({ langActive: 'en', langPreferred: 'en', normalLayout: 'qwerty' }), 'qwerty');
+    assert.equal(defaultLayout({ langActive: 'en', langPreferred: 'en', normalLayout: 'azerty' }), 'azerty');
+  });
+
   it('la grille a 27 cases fixes et une rangée de fonctions de 10 u', () => {
     assert.equal(grid.cells.length, 27);
     assert.equal(GRID_IDS.join(''), "abcdefghijklmnopqrstuvwxyz'");
@@ -132,6 +199,25 @@ describe('HappyPath', () => {
 });
 
 describe('ErrorCases', () => {
+  it('disposition inconnue refusée', () => {
+    assert.throws(() => makeGrid({ rowPitch: 1.2, layout: 'dvorak' }), RangeError);
+  });
+
+  it('AZERTY : une lettre inactive n’est jamais produite, y compris dans les marges décalées', () => {
+    const active = new Set(['e', 'o', 'n']);
+    for (let x = 0; x <= 10; x += 0.25) {
+      for (let y = 0; y < 3.5; y += 0.1) {
+        const h = hitZone(azerty, { x, y }, { active, probs: { e: 0.5, o: 0.3, n: 0.2 } });
+        if (h) assert.ok(active.has(h.id), `${x},${y} -> ${h.id}`);
+      }
+    }
+  });
+
+  it('AZERTY : hors grille (rangée de fonctions) aucune lettre', () => {
+    assert.equal(hitZone(azerty, { x: 5, y: 3.8 }, { active: new Set(['a']), probs: {} }), null);
+    assert.equal(neighborFor('azerty')('a', '?'), false);
+  });
+
   it('grille invalide : erreur', () => {
     assert.throws(() => makeGrid({ rowPitch: 0 }), RangeError);
     assert.throws(() => makeGrid({ rowPitch: 1, rowHeight: 2 }), RangeError);
@@ -191,6 +277,32 @@ describe('ErrorCases', () => {
 });
 
 describe('BoundaryValues', () => {
+  it('AZERTY : position 1 jamais filtrée (27 actives), filtrage seulement sur demande', () => {
+    assert.equal(computeActive({ prefix: '', dist: dist('') }).active.size, 27);
+    assert.ok(computeActive({ prefix: '', dist: dist(''), filterFirst: true, epsilon: 0.5 }).active.size < 27);
+  });
+
+  it('chaque disposition : tout point de la zone des lettres reçoit une lettre, noyaux d’abord', () => {
+    for (const name of LAYOUT_NAMES) {
+      const g = makeGrid({ rowPitch: 1.2, rowHeight: 1.1, layout: name });
+      const active = new Set(['e', 'n']);
+      for (let x = 0; x <= 10; x += 0.5) {
+        for (let y = 0; y < 3.6; y += 0.3) {
+          const h = hitZone(g, { x, y }, { active, probs: { e: 0.7, n: 0.3 } });
+          assert.ok(h && active.has(h.id), `${name} ${x},${y}`);
+        }
+      }
+      assert.equal(hitZone(g, centerIn(g, 'e'), { active, probs: { e: 0.01, n: 0.99 }, lambda: 2 }).id, 'e');
+    }
+  });
+
+  it('la marge gauche de la rangée 3 appartient à la case la plus proche (bord du noyau exclu)', () => {
+    const c = azerty.rows[2][0];
+    const h = hitZone(azerty, { x: 0.05, y: c.cy }, { active: new Set(['w', 'a']), probs: {}, lambda: 0 });
+    assert.equal(h.inCore, false);
+    assert.ok(['w', 'a'].includes(h.id));
+  });
+
   it('position 1 : toutes actives sauf filtrage demandé', () => {
     assert.equal(computeActive({ prefix: '', dist: dist('') }).active.size, 27);
     assert.ok(computeActive({ prefix: '', dist: dist(''), filterFirst: true, epsilon: 0.5 }).active.size < 27);

@@ -30,6 +30,7 @@ export const SCHEMA = [
 
 // Réglages propres au mode extrême (docs de cadrage §12.2) ; lus par extreme.html seulement.
 export const EXTREME_SCHEMA = [
+  { key: 'extreme.layout', group: 'Mode extrême : disposition', type: 'enum', options: ['alpha', 'azerty', 'qwerty'], def: 'azerty', label: 'Disposition (Alphabétique / AZERTY / QWERTY)' },
   { key: 'extreme.epsilon', group: 'Mode extrême : lettres actives', type: 'enum', options: ['0.001', '0.002', '0.005', '0.01'], def: '0.002', label: 'ε (Prudente 0,1 % / Normale 0,2 % / Audacieuse 0,5 % / 1 %)' },
   { key: 'extreme.filterFirst', group: 'Mode extrême : lettres actives', type: 'boolean', def: false, label: 'Filtrer aussi la position 1' },
   { key: 'extreme.growth', group: 'Mode extrême : rendu', type: 'enum', options: ['strong', 'stronger', 'none'], def: 'strong', label: 'Croissance visuelle (Calme renforcé / plus forte / aucune)' },

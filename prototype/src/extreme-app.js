@@ -21,9 +21,10 @@ import {
   composingDisplay,
   computeActive,
   fnAt,
-  gridNeighbor,
+  defaultLayout,
   hitZone,
   makeGrid,
+  neighborFor,
 } from './extreme-grid.js';
 
 const STORAGE_KEY = 'nextglyph-extreme-settings';
@@ -55,11 +56,24 @@ const els = {
 };
 
 function loadSettings() {
+  let stored = null;
   try {
-    return sanitize(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'), FULL_SCHEMA);
+    stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
   } catch {
-    return defaults(FULL_SCHEMA);
+    stored = null;
   }
+  const out = sanitize(stored, FULL_SCHEMA);
+  if (!stored || !('extreme.layout' in stored)) {
+    // Première visite : AZERTY si la langue active est le français, sinon disposition du mode normal.
+    let normal = {};
+    try {
+      normal = JSON.parse(localStorage.getItem('nextglyph-prototype-settings') ?? 'null') ?? {};
+    } catch {
+      normal = {};
+    }
+    out['extreme.layout'] = defaultLayout({ langActive: out['lang.active'], langPreferred: out['lang.preferred'], normalLayout: normal.layout });
+  }
+  return out;
 }
 
 function saveSettings() {
@@ -74,6 +88,7 @@ const settings = loadSettings();
 const escape = new EscapeState();
 const accents = new AccentCycler();
 const personal = new PersonalDictionary();
+const layoutSelect = $('layout-select');
 let engine = null;
 let editor = null;
 let panel = null;
@@ -123,7 +138,7 @@ function measure() {
   const rect = els.kb.getBoundingClientRect();
   unitPx = rect.width / ROW_UNITS || 36;
   const rowH = settings['ui.rowHeight'] / unitPx;
-  grid = makeGrid({ rowPitch: (settings['ui.rowHeight'] + GAP_PX) / unitPx, rowHeight: rowH, fnOrder: FN_ORDERS[settings['extreme.escapePos']] });
+  grid = makeGrid({ rowPitch: (settings['ui.rowHeight'] + GAP_PX) / unitPx, rowHeight: rowH, fnOrder: FN_ORDERS[settings['extreme.escapePos']], layout: settings['extreme.layout'] });
 }
 
 function parseRgb(css) {
@@ -175,7 +190,6 @@ function viewModel(st) {
 }
 
 function renderKeys(view, capNext) {
-  const cellW = (ROW_UNITS / 9) * unitPx;
   const rowH = grid.rowHeight * unitPx;
   for (const c of grid.cells) {
     const v = view.cells.get(c.id);
@@ -184,6 +198,7 @@ function renderKeys(view, capNext) {
     el.dataset.active = String(v.active);
     const face = el.firstChild;
     const ov = v.overflow;
+    const cellW = c.w * unitPx;
     face.style.left = `${c.x * unitPx + GAP_PX / 2 - ov.l * cellW}px`;
     face.style.top = `${c.y * unitPx - ov.t * rowH}px`;
     face.style.width = `${cellW - GAP_PX + (ov.l + ov.r) * cellW}px`;
@@ -594,6 +609,8 @@ function buildSettingsForm() {
 
 function onSettingChanged() {
   engine.applySettings();
+  engine.customNeighbor = neighborFor(settings['extreme.layout']);
+  layoutSelect.value = settings['extreme.layout'];
   freezer.fastTypingMs = settings['adapt.fastTypingMs'];
   applyCssSettings();
   measure();
@@ -625,6 +642,13 @@ function resetField() {
 
 $('btn-clear').addEventListener('click', resetField);
 
+layoutSelect.addEventListener('change', () => {
+  settings['extreme.layout'] = sanitizeValue('extreme.layout', layoutSelect.value);
+  saveSettings();
+  buildSettingsForm();
+  onSettingChanged();
+});
+
 $('btn-reset').addEventListener('click', () => {
   Object.assign(settings, defaults(FULL_SCHEMA));
   saveSettings();
@@ -647,7 +671,7 @@ async function start() {
   try {
     const [fr, en] = await Promise.all(['fr', 'en'].map((lang) => loadLexiconData(fetch, lang)));
     els.dataSource.textContent = describeSources({ fr, en });
-    engine = new Engine({ fr: fr.entries, en: en.entries }, settings, { isNeighbor: gridNeighbor });
+    engine = new Engine({ fr: fr.entries, en: en.entries }, settings, { isNeighbor: neighborFor(settings['extreme.layout']) });
     editor = engine.editor;
   } catch (err) {
     showError(
@@ -669,6 +693,7 @@ async function start() {
   measure();
   buildKeyboard();
   buildSettingsForm();
+  layoutSelect.value = settings['extreme.layout'];
   state = computeState();
   freezer.displayed = viewModel(state);
   renderKeys(freezer.displayed, editor.view().capNext);

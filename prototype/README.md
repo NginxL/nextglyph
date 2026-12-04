@@ -127,6 +127,8 @@ Même serveur que ci-dessus, puis <http://localhost:8000/extreme.html> (lien « 
 
 ### Réglages (panneau « Réglages », conservés dans `localStorage`)
 
+**Disposition** : sélecteur visible en haut de `extreme.html` (et dans les réglages) : Alphabétique (3 × 9), AZERTY ou QWERTY compacts, avec leurs décalages de rangées (AZERTY : rangée 3 décalée de 1,5 touche ; QWERTY : rangée 2 décalée d'une demi-touche, rangée 3 d'une touche) ; l'apostrophe ferme la rangée 3. La logique est identique dans les trois cas : les touches ne bougent jamais, les inactives sont estompées et non tapables, les zones de frappe (Voronoï pondéré avec noyau) couvrent toute la zone des lettres, marges des rangées décalées comprises ; la rangée de fonctions et ✦ sont inchangées, l'adjacence de la correction suit la disposition. Le choix (valeur d'énumération seulement) est conservé dans `localStorage`. Au premier lancement : AZERTY si la langue active est le français, sinon la disposition du mode normal du prototype. Le panneau « Session chronométrée » est replié par défaut.
+
 Réglages du cadrage §12.2 : ε, filtrage de la position 1, croissance (Calme renforcé / plus forte / aucune), débordement 0 à 0,3 case, contraste des inactives, contour pointillé, zones (Voronoï / plus proche voisin), λ et σ (réglages du décodage), noyau 0,3 à 0,6, animation 0 / 60 / 100 / 150 ms (0 si l'utilisateur demande moins d'animations), gel pendant le toucher, saisie rapide, position et libellés de ✦, indice « mot bloqué » (✦ clignote après un `⌫` qui efface un tap redistribué), accents, **superposition de débogage** (zones de frappe colorées par lettre, noyaux, V(p) et probabilités).
 
 ### Session chronométrée (mesure)

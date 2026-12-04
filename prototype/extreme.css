@@ -60,3 +60,6 @@
 
 .bar .accent { background: var(--key-fn); font-weight: 700; flex: none; }
 .bar.with-accent { grid-template-columns: 2.5rem repeat(3, 1fr); }
+
+.top { flex-wrap: wrap; }
+.layout-pick select { font: inherit; }
