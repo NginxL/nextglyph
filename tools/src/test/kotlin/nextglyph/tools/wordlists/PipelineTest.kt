@@ -68,7 +68,7 @@ class PipelineTest {
         return WordListInputs(lexiqueZip, dico, scowl, fr, en)
     }
 
-    private fun manifest(dir: Path, ids: List<String>): Path {
+    private fun manifest(dir: Path, ids: List<String>, withEnglishAbbreviations: Boolean = true): Path {
         val names = mapOf(
             "lexique-4-10-fr" to "Lexique410.zip",
             "dicollecte-lexique-7-7-fr" to "lexique-grammalecte-fr-v7.7.zip",
@@ -80,6 +80,9 @@ class PipelineTest {
             """{"id":"$id","language":"fr","need":"a","url":"https://example.org/f/${names.getValue(id)}",""" +
                 """"sha256":"${"a".repeat(64)}","size":10,"license":"test"}"""
         }
+        // Les abréviations de messagerie sont versionnées à côté du manifeste.
+        Files.writeString(dir.resolve("abbreviations-fr.txt"), "# fr\nmdr\t60\nje\t900\nnombre\t700\n")
+        if (withEnglishAbbreviations) Files.writeString(dir.resolve("abbreviations-en.txt"), "lol\t30\n")
         return dir.resolve("sources.json").also { Files.writeString(it, """{"sources":[$sources]}""") }
     }
 
@@ -90,6 +93,50 @@ class PipelineTest {
 
     @Nested
     inner class HappyPath {
+        @Test
+        fun `espagnol et néerlandais - listes, corpus et statistiques écrits à côté de fr et en`(@TempDir dir: Path) {
+            val base = createInputs(dir)
+            val data = dir.resolve("data")
+            val rla = data.resolve("rla-es.tar.gz")
+            ArchiveFixtures.tarGz(
+                rla,
+                mapOf(
+                    "rla-es-abc/ortografia/afijos/afijos.txt" to "SET UTF-8\nFLAG UTF-8\nSFX S Y 1\nSFX S 0 s [aeiou]\n".toByteArray(),
+                    "rla-es-abc/ortografia/palabras/RAE/Nombres.txt" to "# licence\nnombre/S\nsuma\n".toByteArray(),
+                ),
+            )
+            val spa = data.resolve("spa_sentences.tsv.bz2")
+            ArchiveFixtures.bzip2(spa, ArchiveFixtures.tatoeba("spa", 300, "Veo"))
+            val opentaal = data.resolve("wordlist.txt")
+            Files.writeString(opentaal, "nombre\nhuis\n\ndubbel woord\n")
+            val nld = data.resolve("nld_sentences.tsv.bz2")
+            ArchiveFixtures.bzip2(nld, ArchiveFixtures.tatoeba("nld", 300, "Ik zie"))
+            val inputs = base.copy(
+                optional = listOf(
+                    OptionalLanguageInputs(Language.ES, rla, spa),
+                    OptionalLanguageInputs(Language.NL, opentaal, nld),
+                ),
+            )
+            val out = dir.resolve("build")
+
+            WordListPipeline().run(inputs, out)
+
+            val es = Files.readAllLines(out.resolve("wordlists/es.tsv"))
+            // « nombre » : dans chaque phrase d'entraînement (≈ 270) + plancher ; « nombres » : plancher seul.
+            assertThat(es.map { it.substringBefore('\t') }).containsExactly("nombre", "nombres", "suma")
+            assertThat(es.first().substringAfter('\t').toLong()).isGreaterThan(200L)
+            assertThat(es.drop(1).map { it.substringAfter('\t') }).containsOnly("1")
+            val nl = Files.readAllLines(out.resolve("wordlists/nl.tsv"))
+            assertThat(nl.map { it.substringBefore('\t') }).containsExactlyInAnyOrder("nombre", "huis")
+            assertThat(Files.readString(out.resolve("wordlists/es-stats.txt"))).contains("lemmes RLA-ES : 2")
+            assertThat(Files.readString(out.resolve("wordlists/nl-stats.txt")))
+                .contains("lignes vides OpenTaal : 1").contains("formes du vocabulaire : 3")
+            assertThat(Files.exists(out.resolve("corpus/es-train.txt"))).isTrue()
+            assertThat(Files.exists(out.resolve("corpus/nl-test.txt"))).isTrue()
+            // Le corpus mixte reste français-anglais.
+            assertThat(Files.readAllLines(out.resolve("corpus/mixed-test-languages.txt"))).containsOnly("fr", "en")
+        }
+
         @Test
         fun `couverture - mots les plus fréquents et occurrences`() {
             val test = listOf("Le chat dort.", "Le chien dort.", "Le chat mange xyz")
@@ -189,6 +236,24 @@ class PipelineTest {
         }
 
         @Test
+        fun `chaîne complète - les abréviations s'ajoutent aux listes, la plus grande fréquence l'emporte`(@TempDir dir: Path) {
+            val base = createInputs(dir)
+            manifest(dir, allIds)
+            val inputs = base.copy(abbreviationsFr = dir.resolve("abbreviations-fr.txt"), abbreviationsEn = dir.resolve("abbreviations-en.txt"))
+
+            WordListPipeline().run(inputs, dir.resolve("out"))
+
+            val lists = dir.resolve("out/wordlists")
+            // je : Lexique 2000 contre 900 -> 2000 ; nombre : 500 contre 700 -> 700 ; mdr : nouvelle forme
+            assertThat(Files.readAllLines(lists.resolve("fr.tsv"))).contains("je\t2000", "nombre\t700", "mdr\t60")
+            assertThat(Files.readAllLines(lists.resolve("fr-lexique.tsv"))).contains("je\t2000", "nombre\t700", "mdr\t60")
+            assertThat(Files.readAllLines(lists.resolve("fr-dicollecte.tsv"))).noneMatch { it.startsWith("mdr") }
+            assertThat(Files.readAllLines(lists.resolve("en.tsv"))).anyMatch { it.startsWith("lol\t") }
+            assertThat(Files.readString(lists.resolve("fr-stats.txt"))).contains("abréviations de messagerie : 3")
+            assertThat(Files.readString(lists.resolve("en-stats.txt"))).contains("abréviations de messagerie : 1")
+        }
+
+        @Test
         fun `chaîne complète - deux exécutions donnent des fichiers identiques`(@TempDir dir: Path) {
             val inputs = createInputs(dir)
 
@@ -274,6 +339,21 @@ class PipelineTest {
 
             assertThat(code).isEqualTo(BuildWordListsCli.EXIT_FAILURE)
             assertThat(captured.stderr).contains("Fichier absent").contains("fetchData")
+        }
+
+        @Test
+        fun `ligne de commande - fichier d'abréviations absent`(@TempDir dir: Path) {
+            createInputs(dir)
+            val manifest = manifest(dir, allIds, withEnglishAbbreviations = false)
+            val captured = Captured()
+
+            val code = BuildWordListsCli.run(
+                arrayOf(manifest.toString(), dir.resolve("data").toString(), dir.resolve("o").toString()),
+                captured.outStream, captured.errStream,
+            )
+
+            assertThat(code).isEqualTo(BuildWordListsCli.EXIT_FAILURE)
+            assertThat(captured.stderr).contains("Fichier d'abréviations absent").contains("abbreviations-en.txt")
         }
 
         @Test

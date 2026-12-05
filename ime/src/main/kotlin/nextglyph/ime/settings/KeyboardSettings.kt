@@ -2,6 +2,7 @@ package nextglyph.ime.settings
 
 import nextglyph.engine.adapt.AdaptationMode
 import nextglyph.engine.edit.EditConfig
+import nextglyph.engine.extreme.ExtremeLayoutKind
 import nextglyph.engine.layout.LayoutKind
 import nextglyph.engine.lexicon.LexiconLanguage
 import nextglyph.engine.predict.Prudence
@@ -22,7 +23,8 @@ enum class HapticLevel {
  * Le réglage « Variante anglaise » n'existe pas : un seul lexique anglais est embarqué (§10.2), le
  * réglage serait sans effet. « Aperçu agrandi des touches » non plus : le clavier n'a pas d'aperçu.
  *
- * @property languages langues actives, dans l'ordre (le français d'abord quand les deux sont actives).
+ * @property languages langues actives, dans l'ordre : de une à [LexiconLanguage.MAX_ACTIVE], sans doublon, parmi les langues
+ *   connues (les langues de paquet n'ont d'effet que si leur paquet est installé).
  * @property rowHeightDp hauteur des rangées, de [MIN_ROW_HEIGHT_DP] à [MAX_ROW_HEIGHT_DP] (§13).
  * @property contacts réglage « Noms des contacts » : effectif seulement avec la permission (§6.1).
  * @property bottomMarginDp marge ajoutée sous la dernière rangée, en plus des encarts système, de 0 à
@@ -30,10 +32,13 @@ enum class HapticLevel {
  * @property nextWord réglage « Prédiction du mot suivant » (§5.4, §14) : trois mots proposés après une validation.
  * @property wideSpace réglage « Espace large » (§5.1, §14) : effectif sur les écrans d'au moins
  *   `KeyboardLayouts.WIDE_SPACE_MIN_SCREEN_DP` dp.
+ * @property extreme réglage « Extrême (expérimental) » (§5.15) : valeur [EXTREME] de [KEY_ADAPTATION] ; [adaptationMode] reste
+ *   alors celui de Calme renforcé (retour au clavier normal en paysage, sous TalkBack et dans les champs hors prose).
+ * @property extremeLayout réglage « Disposition du mode extrême » (§5.15), sans effet hors du mode extrême.
  */
 data class KeyboardSettings(
     val layout: LayoutKind? = null,
-    val languages: List<String> = LexiconLanguage.SUPPORTED,
+    val languages: List<String> = LexiconLanguage.EMBEDDED,
     val preferredLanguage: String? = null,
     val adaptationMode: AdaptationMode = AdaptationMode.CALM_REINFORCED,
     val rowHeightDp: Int = DEFAULT_ROW_HEIGHT_DP,
@@ -46,11 +51,15 @@ data class KeyboardSettings(
     val bottomMarginDp: Int = 0,
     val wideSpace: Boolean = false,
     val nextWord: Boolean = true,
+    val extreme: Boolean = false,
+    val extremeLayout: ExtremeLayoutKind = ExtremeLayoutKind.CLASSIC,
 ) {
     init {
         require(rowHeightDp in MIN_ROW_HEIGHT_DP..MAX_ROW_HEIGHT_DP) { "Hauteur de rangée hors de $MIN_ROW_HEIGHT_DP..$MAX_ROW_HEIGHT_DP : $rowHeightDp." }
         require(bottomMarginDp in 0..MAX_BOTTOM_MARGIN_DP) { "Marge basse hors de 0..$MAX_BOTTOM_MARGIN_DP : $bottomMarginDp." }
-        require(languages.isNotEmpty() && languages.all { it in LexiconLanguage.SUPPORTED }) { "Langues invalides : $languages." }
+        require(languages.isNotEmpty() && languages.size <= LexiconLanguage.MAX_ACTIVE && languages.distinct().size == languages.size && languages.all { it in LexiconLanguage.SUPPORTED }) {
+            "Langues invalides : $languages."
+        }
         require(preferredLanguage == null || preferredLanguage in LexiconLanguage.SUPPORTED) { "Langue préférée invalide : $preferredLanguage." }
     }
 
@@ -89,6 +98,10 @@ data class KeyboardSettings(
         const val KEY_CONTACTS = "contacts"
         const val KEY_HAPTICS = "haptics"
         const val KEY_NEXT_WORD = "next_word"
+        const val KEY_EXTREME_LAYOUT = "extreme_layout"
+
+        /** Valeur de [KEY_ADAPTATION] qui active le mode extrême (§5.15), en plus des valeurs de [AdaptationMode]. */
+        const val EXTREME = "extreme"
 
         /**
          * Réglage « Mises à jour en ligne » (§10.7, variante `play`) : booléen, `false` par défaut. Hors de [KEYS] et de
@@ -105,15 +118,29 @@ data class KeyboardSettings(
         /** Valeur « selon la locale » de [KEY_LAYOUT] et [KEY_PREFERRED_LANGUAGE]. */
         const val AUTO = "auto"
 
-        /** Valeur de [KEY_LANGUAGES] pour les deux langues. */
-        const val BOTH = "both"
-
         /** Tous les réglages, dans l'ordre de l'écran. */
         val KEYS: List<String> = listOf(
             KEY_LAYOUT, KEY_LANGUAGES, KEY_PREFERRED_LANGUAGE, KEY_ADAPTATION, KEY_ROW_HEIGHT, KEY_BOTTOM_MARGIN, KEY_WIDE_SPACE, KEY_AUTOCOMMIT,
             KEY_PRUDENCE, KEY_FRENCH_TYPOGRAPHY, KEY_DOUBLE_SPACE, KEY_CONTACTS, KEY_HAPTICS,
-            KEY_NEXT_WORD,
+            KEY_NEXT_WORD, KEY_EXTREME_LAYOUT,
         )
+
+        /** Valeur enregistrée de la liste de langues actives : codes séparés par une virgule (`fr,en,es`). */
+        fun serializeLanguages(languages: List<String>): String = languages.joinToString(LANGUAGE_SEPARATOR)
+
+        /**
+         * Langues actives lues depuis la valeur enregistrée : codes connus séparés par une virgule, de un à
+         * [LexiconLanguage.MAX_ACTIVE], sans doublon. `null` pour toute autre valeur (absente, inconnue, trop longue) :
+         * l'appelant prend alors les langues par défaut. Les anciennes valeurs `fr` et `en` restent valides.
+         */
+        fun parseLanguages(value: String?): List<String>? {
+            val languages = value?.split(LANGUAGE_SEPARATOR) ?: return null
+            val valid = languages.isNotEmpty() && languages.size <= LexiconLanguage.MAX_ACTIVE &&
+                languages.distinct().size == languages.size && languages.all { it in LexiconLanguage.SUPPORTED }
+            return if (valid) languages else null
+        }
+
+        private const val LANGUAGE_SEPARATOR = ","
 
         /**
          * Lit les réglages depuis [values] (valeur stockée sous chaque clé, `null` si absente). Ne lève jamais
@@ -123,11 +150,7 @@ data class KeyboardSettings(
             val defaults = KeyboardSettings()
             fun string(key: String): String? = values(key) as? String
             fun boolean(key: String, default: Boolean): Boolean = values(key) as? Boolean ?: default
-            val languages = when (string(KEY_LANGUAGES)) {
-                LexiconLanguage.FRENCH -> listOf(LexiconLanguage.FRENCH)
-                LexiconLanguage.ENGLISH -> listOf(LexiconLanguage.ENGLISH)
-                else -> defaults.languages
-            }
+            val languages = parseLanguages(string(KEY_LANGUAGES)) ?: defaults.languages
             return KeyboardSettings(
                 layout = enumOrNull<LayoutKind>(string(KEY_LAYOUT)),
                 languages = languages,
@@ -143,6 +166,8 @@ data class KeyboardSettings(
                 bottomMarginDp = (values(KEY_BOTTOM_MARGIN) as? Int)?.takeIf { it in 0..MAX_BOTTOM_MARGIN_DP } ?: defaults.bottomMarginDp,
                 wideSpace = boolean(KEY_WIDE_SPACE, defaults.wideSpace),
                 nextWord = boolean(KEY_NEXT_WORD, defaults.nextWord),
+                extreme = string(KEY_ADAPTATION) == EXTREME,
+                extremeLayout = enumOrNull<ExtremeLayoutKind>(string(KEY_EXTREME_LAYOUT)) ?: defaults.extremeLayout,
             )
         }
 

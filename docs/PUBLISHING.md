@@ -21,8 +21,8 @@ Procédure de publication sur GitHub, F-Droid et Google Play, en application du 
 
 Les exports Tatoeba sont écrasés chaque semaine et le zip Lexique a déjà été remplacé une fois : sans copie figée, `fetchData` échoue sur l'empreinte et aucun build indépendant (F-Droid) n'est possible.
 
-1. Onglet **Actions** → **Instantané des données** → **Run workflow** sur `main`, tag `donnees-2026-11-19` (valeur par défaut, c'est celui des miroirs de `sources.json`).
-2. Le workflow reprend les fichiers du cache de la CI, vérifie leurs empreintes et crée la release `donnees-2026-11-19` (non marquée « dernière version »).
+1. Onglet **Actions** → **Instantané des données** → **Run workflow** sur `main`, tag `donnees-2026-12-05` (valeur par défaut, c'est celui des miroirs des sources espagnol et néerlandais ; les sources françaises et anglaises gardent leurs miroirs dans `donnees-2026-11-19`). Les exports Tatoeba changent chaque semaine : lancer le workflow avant le prochain export, sinon les empreintes épinglées ne correspondent plus.
+2. Le workflow reprend les fichiers du cache de la CI, vérifie leurs empreintes et crée la release `donnees-2026-12-05` (non marquée « dernière version »).
 
 À faire vite : GitHub efface un cache inutilisé depuis 7 jours, et les fichiers Tatoeba aux empreintes actuelles ne sont plus téléchargeables à la source. Si le workflow échoue faute de fichier, il faut mettre à jour `sources.json` (nouvelles empreintes, relecture de licence), relancer la CI, puis l'instantané avec un nouveau tag.
 
@@ -141,6 +141,8 @@ Quand : après une PR fusionnée qui change `tools/data/sources.json` (nouvelles
    - la release fixe `dictionnaires` (créée au premier lancement), dont `nextglyph-dictionnaires.ngpk`, `manifest.txt` et `manifest.sig` sont remplacés : `https://github.com/superjojo79/nextglyph/releases/download/dictionnaires/nextglyph-dictionnaires.ngpk` est l'URL stable lue par le clavier.
 3. Si les formats binaires changent (`LexiconFormat.VERSION`, `NgramFormat.VERSION`), les anciennes applications refusent le nouveau paquet (« incompatible ») : publier d'abord la version de l'application qui les lit.
 
+**Paquets de langue.** Le même workflow construit et publie, avec la même clé, un paquet par langue optionnelle : `nextglyph-es.ngpk` (espagnol) et `nextglyph-nl.ngpk` (néerlandais), chacun avec son manifeste et sa signature (`es-manifest.txt`, `es-manifest.sig`, `nl-manifest.txt`, `nl-manifest.sig`) et sa propre version. Ces langues ne sont pas dans l'APK : le clavier ne les utilise qu'après installation de leur paquet (réglage « Langues », §10.8 de la spécification). Prérequis : les sources de `tools/data/sources.json` pour ces langues doivent être téléchargeables (copie figée de la release `donnees-2026-12-05`, §1). En local : `./gradlew :tools:buildLanguagePackEs` (ou `...Nl`).
+
 En local : `NEXTGLYPH_PACK_KEY="$(cat nextglyph-pack.pem)" ./gradlew :tools:buildDictionaryPack` (sortie dans `tools/build/dictionary-pack/`, version imposée avec `-PpackVersion=<yyyyMMddHHmm>`).
 
 Vérifier la provenance d'un paquet : `gh attestation verify nextglyph-dictionnaires.ngpk --repo superjojo79/nextglyph`.
@@ -156,7 +158,7 @@ Les captures et la vidéo des stores sont produites automatiquement, en françai
 1. Onglet **Actions** → **Visuels des stores** → **Run workflow** (le workflow se lance aussi à chaque push sur une branche `claude/**` qui touche ces fichiers).
 2. Images brutes : artefacts `store-media-fr-FR` et `store-media-en-US` (14 jours), ou, sans passer par GitHub Actions, la branche orpheline **`store-media-raw`** (jamais fusionnée, réécrite à chaque exécution) : dossiers `fr-FR/` et `en-US/` avec `00-repos.png` … `06-carte-de-frappe.png` et `promo.mp4`.
 3. Les images **finales** (annotées, recadrées, avec accroche) vont dans `fastlane/metadata/android/<locale>/images/` (`phoneScreenshots/`, `featureGraphic.png`, `icon.png`). Captures : `node scripts/store-visuals/compose.js <brut> <locale> fastlane/metadata/android/<locale>/images/phoneScreenshots` (Playwright ; légendes dans `scripts/store-visuals/captions.json`, logo dans `docs/brand`).
-4. Vidéo promo (30 s environ, 1080 × 1920, sans musique) : `scripts/store-visuals/make-video.sh <brut> <locale> sortie.mp4 [début-s] [vitesse]` (ffmpeg et Playwright). Elle n'est pas versionnée : Google Play demande une URL YouTube, F-Droid n'affiche pas de vidéo.
+4. Vidéo promo (environ 1 min 15, 1080 × 1920, sans musique) : `scripts/store-visuals/make-video.sh <brut> <locale> sortie.mp4` (ffmpeg et Playwright ; un chapitre légendé par fonction, calé sur `chapters.tsv`). Elle n’est pas versionnée : Google Play demande une URL YouTube, F-Droid n’affiche pas de vidéo.
 
 Pour lancer à la main sur un appareil dans la bonne langue : `./gradlew :ime:assembleFdroidDebug :ime:assembleFdroidDebugAndroidTest && bash scripts/store-media.sh sortie`.
 
